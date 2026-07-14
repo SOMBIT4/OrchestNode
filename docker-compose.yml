@@ -1,0 +1,193 @@
+# OrchestNode — n8n in queue mode
+#
+# Real queue-mode topology on the Oracle ARM VM:
+#   n8n-webhook : receives external webhooks, pushes jobs to Redis
+#   n8n-main    : scheduler + editor UI + global error workflow
+#   n8n-worker* : pull jobs from Redis, execute them
+#   redis       : n8n's queue backend
+#   caddy       : TLS termination + reverse proxy (Let's Encrypt)
+#
+# Health checks ensure workers only attach after Redis is up.
+# Persistent volumes survive `docker compose down` (use `down -v` to wipe).
+
+services:
+  # ───────────────────────── n8n queue processes ─────────────────────────
+  n8n-webhook:
+    image: n8nio/n8n:latest
+    container_name: orchestnode-n8n-webhook
+    restart: unless-stopped
+    depends_on:
+      redis:
+        condition: service_healthy
+    environment:
+      - EXECUTIONS_MODE=${EXECUTIONS_MODE:-queue}
+      - QUEUE_BULL_REDIS_HOST=redis
+      - QUEUE_BULL_REDIS_PORT=6379
+      - QUEUE_BULL_REDIS_PASSWORD=${REDIS_PASSWORD:-}
+      - QUEUE_HEALTH_CHECK_ACTIVE=true
+      - N8N_METRICS=${N8N_METRICS:-true}
+      - N8N_METRICS_INCLUDE_DEFAULT_METRICS=true
+      - N8N_METRICS_INCLUDE_QUEUE_METRICS=true
+      - N8N_METRICS_INCLUDE_WORKFLOW_Metrics=true
+      - WEBHOOK_URL=${WEBHOOK_URL}
+      - N8N_HOST=${N8N_HOST}
+      - N8N_PORT=${N8N_PORT:-5678}
+      - N8N_PROTOCOL=${N8N_PROTOCOL:-https}
+      - N8N_USER=${N8N_USER}
+      - N8N_PASSWORD=${N8N_PASSWORD}
+      - DB_TYPE=postgresdb
+      - DB_POSTGRESDB_HOST=${SUPABASE_DB_HOST}
+      - DB_POSTGRESDB_PORT=5432
+      - DB_POSTGRESDB_DATABASE=postgres
+      - DB_POSTGRESDB_USER=${SUPABASE_DB_USER}
+      - DB_POSTGRESDB_PASSWORD=${SUPABASE_DB_PASSWORD}
+      - GENERIC_TIMEZONE=UTC
+    command: webhook
+    volumes:
+      - n8n-webhook-data:/home/node/.n8n
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:5678/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+
+  n8n-main:
+    image: n8nio/n8n:latest
+    container_name: orchestnode-n8n-main
+    restart: unless-stopped
+    depends_on:
+      redis:
+        condition: service_healthy
+    environment:
+      - EXECUTIONS_MODE=${EXECUTIONS_MODE:-queue}
+      - QUEUE_BULL_REDIS_HOST=redis
+      - QUEUE_BULL_REDIS_PORT=6379
+      - QUEUE_BULL_REDIS_PASSWORD=${REDIS_PASSWORD:-}
+      - QUEUE_HEALTH_CHECK_ACTIVE=true
+      - N8N_METRICS=${N8N_METRICS:-true}
+      - N8N_METRICS_INCLUDE_DEFAULT_METRICS=true
+      - N8N_METRICS_INCLUDE_QUEUE_METRICS=true
+      - N8N_METRICS_INCLUDE_WORKFLOW_Metrics=true
+      - WEBHOOK_URL=${WEBHOOK_URL}
+      - N8N_HOST=${N8N_HOST}
+      - N8N_PORT=${N8N_PORT:-5678}
+      - N8N_PROTOCOL=${N8N_PROTOCOL:-https}
+      - N8N_USER=${N8N_USER}
+      - N8N_PASSWORD=${N8N_PASSWORD}
+      - DB_TYPE=postgresdb
+      - DB_POSTGRESDB_HOST=${SUPABASE_DB_HOST}
+      - DB_POSTGRESDB_PORT=5432
+      - DB_POSTGRESDB_DATABASE=postgres
+      - DB_POSTGRESDB_USER=${SUPABASE_DB_USER}
+      - DB_POSTGRESDB_PASSWORD=${SUPABASE_DB_PASSWORD}
+      - GENERIC_TIMEZONE=UTC
+      # Global error workflow is set inside the n8n UI under Settings → Workflow.
+      # It points at workflows/00-backbone-error-to-dlq.json after Commit 7 lands.
+    volumes:
+      - n8n-main-data:/home/node/.n8n
+      # Drop exported workflow backups here for cron-based export job.
+      - ./infra/n8n-backups:/backup
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:5678/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+
+  n8n-worker-1:
+    image: n8nio/n8n:latest
+    container_name: orchestnode-n8n-worker-1
+    restart: unless-stopped
+    depends_on:
+      redis:
+        condition: service_healthy
+    environment:
+      - EXECUTIONS_MODE=${EXECUTIONS_MODE:-queue}
+      - QUEUE_BULL_REDIS_HOST=redis
+      - QUEUE_BULL_REDIS_PORT=6379
+      - QUEUE_BULL_REDIS_PASSWORD=${REDIS_PASSWORD:-}
+      - QUEUE_HEALTH_CHECK_ACTIVE=true
+      - DB_TYPE=postgresdb
+      - DB_POSTGRESDB_HOST=${SUPABASE_DB_HOST}
+      - DB_POSTGRESDB_PORT=5432
+      - DB_POSTGRESDB_DATABASE=postgres
+      - DB_POSTGRESDB_USER=${SUPABASE_DB_USER}
+      - DB_POSTGRESDB_PASSWORD=${SUPABASE_DB_PASSWORD}
+      - GENERIC_TIMEZONE=UTC
+    command: worker
+    volumes:
+      - n8n-worker-1-data:/home/node/.n8n
+
+  n8n-worker-2:
+    image: n8nio/n8n:latest
+    container_name: orchestnode-n8n-worker-2
+    restart: unless-stopped
+    depends_on:
+      redis:
+        condition: service_healthy
+    environment:
+      - EXECUTIONS_MODE=${EXECUTIONS_MODE:-queue}
+      - QUEUE_BULL_REDIS_HOST=redis
+      - QUEUE_BULL_REDIS_PORT=6379
+      - QUEUE_BULL_REDIS_PASSWORD=${REDIS_PASSWORD:-}
+      - QUEUE_HEALTH_CHECK_ACTIVE=true
+      - DB_TYPE=postgresdb
+      - DB_POSTGRESDB_HOST=${SUPABASE_DB_HOST}
+      - DB_POSTGRESDB_PORT=5432
+      - DB_POSTGRESDB_DATABASE=postgres
+      - DB_POSTGRESDB_USER=${SUPABASE_DB_USER}
+      - DB_POSTGRESDB_PASSWORD=${SUPABASE_DB_PASSWORD}
+      - GENERIC_TIMEZONE=UTC
+    command: worker
+    volumes:
+      - n8n-worker-2-data:/home/node/.n8n
+
+  # ───────────────────────── Redis queue backend ──────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: orchestnode-redis
+    restart: unless-stopped
+    command: >
+      sh -c "
+        if [ -n \"$$REDIS_PASSWORD\" ]; then
+          redis-server --appendonly yes --requirepass \"$$REDIS_PASSWORD\";
+        else
+          redis-server --appendonly yes;
+        fi
+      "
+    environment:
+      - REDIS_PASSWORD=${REDIS_PASSWORD:-}
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # ───────────────────────── Caddy reverse proxy ─────────────────────────
+  caddy:
+    image: caddy:2-alpine
+    container_name: orchestnode-caddy
+    restart: unless-stopped
+    depends_on:
+      - n8n-main
+      - n8n-webhook
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      - CADDY_EMAIL=${CADDY_EMAIL}
+    volumes:
+      - ./infra/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+# ───────────────────────── Persistent volumes ────────────────────────────
+volumes:
+  n8n-webhook-data:
+  n8n-main-data:
+  n8n-worker-1-data:
+  n8n-worker-2-data:
+  redis-data:
+  caddy-data:
+  caddy-config:

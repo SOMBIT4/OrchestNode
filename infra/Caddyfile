@@ -1,0 +1,16 @@
+{
+    email {$CADDY_EMAIL}
+    admin off
+}
+
+# n8n editor + webhook base (queue-mode listens on both)
+{$N8N_DOMAIN} {
+    encode zstd gzip
+    reverse_proxy n8n-main:5678
+}
+
+# webhook-only subdomain for clarity / firewall isolation (optional)
+webhook.{$N8N_DOMAIN} {
+    encode zstd gzip
+    reverse_proxy n8n-webhook:5678
+}
