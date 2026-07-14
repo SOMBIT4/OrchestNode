@@ -1,0 +1,69 @@
+# ─────────────────────────────
+# OrchestNode — repository-wide ignore
+# ─────────────────────────────
+
+# ─── Secrets & environment ───
+.env
+.env.*
+!.env.example
+.envrc
+*.pem
+*.key
+*.crt
+secrets/
+
+# ─── Node / Next.js ───
+node_modules/
+.next/
+out/
+build/
+dist/
+.turbo/
+*.tsbuildinfo
+
+# ─── Frontend framework caches ───
+.pnpm-store/
+.yarn/
+.pnp.*
+
+# ─── Logs ───
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# ─── Editors & OS junk ───
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ─── Testing / coverage ───
+coverage/
+.nyc_output/
+junit.xml
+
+# ─── Docker / infra runtime ───
+docker-compose.override.yml
+data/
+volumes/
+*.sqlite
+*.db
+
+# ─── Internal-only folders (planning, research, editor embeddings) ───
+.puku/
+prompt/
+research/
+infra/
+CODEOWNERS
+
+# ─── Misc ───
+*.tgz
+.cache/
+.parcel-cache/
+.eslintcache
